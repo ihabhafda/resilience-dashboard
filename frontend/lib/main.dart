@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'models/metric.dart';
 import 'services/socket_service.dart';
+import 'dart:async';
 
 void main() {
   runApp(const MyApp());
@@ -19,6 +20,7 @@ class _MyAppState extends State<MyApp> {
   final Map<String, List<FlSpot>> cpuHistory = {};
   final Map<String, DateTime> lastSeen = {};
   List<Metric> metrics = [];
+  Timer? timer;
 
   @override
   void initState() {
@@ -37,15 +39,19 @@ class _MyAppState extends State<MyApp> {
         for (var metric in newMetrics) {
           final id = metric.serverId;
 
+          // تحديث آخر مرة تم استقبال البيانات فيها
           lastSeen[id] = DateTime.now();
 
           cpuHistory.putIfAbsent(id, () => []);
           final history = cpuHistory[id]!;
 
+          // إضافة قيمة CPU الجديدة
           history.add(FlSpot(history.length.toDouble(), metric.cpu));
 
+          // حفظ آخر 20 نقطة فقط لتقليل الضغط على UI
           if (history.length > 20) history.removeAt(0);
 
+          // إعادة ترقيم الـ X axis
           for (int i = 0; i < history.length; i++) {
             history[i] = FlSpot(i.toDouble(), history[i].y);
           }
@@ -53,17 +59,15 @@ class _MyAppState extends State<MyApp> {
       });
     });
 
-    // تحديث الحالة كل ثانية لمراقبة Online/Offline
-    Future.delayed(const Duration(seconds: 1), checkOffline);
-  }
-
-  void checkOffline() {
-    setState(() {}); // مجرد تحديث لإعادة تقييم isOnline
-    Future.delayed(const Duration(seconds: 1), checkOffline);
+    // Timer دوري كل ثانية لإعادة تقييم Online/Offline
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() {}); // مجرد إعادة تقييم isOnline
+    });
   }
 
   @override
   void dispose() {
+    timer?.cancel();
     socketService.dispose();
     super.dispose();
   }
@@ -76,7 +80,7 @@ class _MyAppState extends State<MyApp> {
 
   bool isOnline(String serverId) {
     if (!lastSeen.containsKey(serverId)) return false;
-    return DateTime.now().difference(lastSeen[serverId]!).inSeconds < 5;
+    return DateTime.now().difference(lastSeen[serverId]!).inSeconds < 30;
   }
 
   @override
